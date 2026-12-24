@@ -102,7 +102,7 @@ jobs:
         run: |
           curl -fsSL -o nasm.zip "https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/win64/nasm-${NASM_VERSION}-win64.zip"
           echo "${NASM_SHA256}  nasm.zip" | sha256sum -c
-          unzip -q nasm.zip -d "$RUNNER_TEMP"
+          7z x -y -o"$(cygpath -w "$RUNNER_TEMP")" nasm.zip > /dev/null
           echo "NASM_DIR=$(cygpath -u "$RUNNER_TEMP")/nasm-${NASM_VERSION}" >> "$GITHUB_ENV"
 
       - name: FFmpeg
@@ -130,7 +130,7 @@ jobs:
         run: |
           python scripts/package.py windows "$(cygpath -m "$RUNNER_TEMP")/prefix/$ARCHIVE" "$ARCHIVE"
           mv "$(cygpath -u "$RUNNER_TEMP")/prefix/$ARCHIVE.zip" .
-          unzip -l "$ARCHIVE.zip" | head -n 50
+          python -m zipfile -l "$ARCHIVE.zip" | head -n 50
 
       - uses: actions/upload-artifact@v7
         with:
