@@ -335,7 +335,12 @@ WL_EGL_IMPORT
 				EGL_BLUE_SIZE,  8,
 				EGL_GREEN_SIZE, 8,
 				EGL_RED_SIZE,   8,
+#	if BX_PLATFORM_LINUX
+				// An X11 window without alpha rejects a config that has it.
+				EGL_ALPHA_SIZE, g_platformData.type == NativeWindowHandleType::Wayland ? 8 : 0,
+#	else
 				EGL_ALPHA_SIZE, 8,
+#	endif // BX_PLATFORM_LINUX
 
 #	if BX_PLATFORM_ANDROID
 				EGL_DEPTH_SIZE, 16,

@@ -1442,7 +1442,8 @@ VK_IMPORT_INSTANCE
 					, physicalDevices
 					);
 
-				if (VK_SUCCESS != result)
+				// The capped adapter list is valid when additional devices exist.
+				if (VK_SUCCESS != result && VK_INCOMPLETE != result)
 				{
 					BX_TRACE("Init error: vkEnumeratePhysicalDevices failed %d: %s.", result, getName(result) );
 					goto error;
@@ -2008,7 +2009,7 @@ VK_IMPORT_DEVICE
 			}
 
 			{
-				const uint32_t size = 128;
+				const uint32_t size = 512;
 				const uint32_t count = BGFX_CONFIG_MAX_DRAW_CALLS;
 
 				for (uint32_t ii = 0; ii < m_numFramesInFlight; ++ii)
@@ -3579,7 +3580,7 @@ VK_IMPORT_DEVICE
 			return pipeline;
 		}
 
-		VkPipeline getPipeline(uint64_t _state, uint64_t _stencil, uint8_t _numStreams, const VertexLayout** _layouts, ProgramHandle _program, uint8_t _numInstanceData)
+		VkPipeline getPipeline(uint64_t _state, uint64_t _stencil, uint8_t _numStreams, const VertexLayout** _layouts, ProgramHandle _program, uint8_t _numInstanceData, uint32_t _rgba = 0)
 		{
 			ProgramVK& program = m_program[_program.idx];
 
@@ -3622,6 +3623,7 @@ VK_IMPORT_DEVICE
 			bx::HashMurmur2A murmur;
 			murmur.begin();
 			murmur.add(_state);
+			if (0 != (_state & BGFX_STATE_BLEND_INDEPENDENT)) { murmur.add(_rgba); }
 			murmur.add(_stencil);
 			murmur.add(program.m_vsh->m_hash);
 			murmur.add(program.m_vsh->m_attrMask, sizeof(program.m_vsh->m_attrMask) );
@@ -3651,7 +3653,7 @@ VK_IMPORT_DEVICE
 			VkPipelineColorBlendAttachmentState blendAttachmentState[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
 			VkPipelineColorBlendStateCreateInfo colorBlendState;
 			colorBlendState.pAttachments = blendAttachmentState;
-			setBlendState(colorBlendState, _state);
+			setBlendState(colorBlendState, _state, _rgba);
 
 			VkPipelineInputAssemblyStateCreateInfo inputAssemblyState;
 			inputAssemblyState.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -9091,6 +9093,7 @@ VK_DESTROY
 							, layouts
 							, key.m_program
 							, uint8_t(draw.m_instanceDataStride/16)
+							, draw.m_rgba
 							);
 
 					if (currentPipeline != pipeline)

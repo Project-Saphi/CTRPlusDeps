@@ -3068,6 +3068,7 @@ namespace bgfx { namespace d3d12
 			, const VertexLayout** _layouts
 			, ProgramHandle _program
 			, uint8_t _numInstanceData
+			, uint32_t _rgba = 0
 			)
 		{
 			ProgramD3D12& program = m_program[_program.idx];
@@ -3108,6 +3109,7 @@ namespace bgfx { namespace d3d12
 			bx::HashMurmur2A murmur;
 			murmur.begin();
 			murmur.add(_state);
+			if (0 != (_state & BGFX_STATE_BLEND_INDEPENDENT)) { murmur.add(_rgba); }
 			murmur.add(_stencil);
 			murmur.add(program.m_vsh->m_hash);
 			murmur.add(program.m_vsh->m_attrMask, sizeof(program.m_vsh->m_attrMask) );
@@ -3232,7 +3234,7 @@ namespace bgfx { namespace d3d12
 			desc.StreamOutput.NumStrides       = 0;
 			desc.StreamOutput.RasterizedStream = 0;
 
-			setBlendState(desc.BlendState, _state);
+			setBlendState(desc.BlendState, _state, _rgba);
 			desc.SampleMask = UINT32_MAX;
 			setRasterizerState(desc.RasterizerState, _state);
 			setDepthStencilState(desc.DepthStencilState, _state, _stencil);
@@ -6906,6 +6908,7 @@ namespace bgfx { namespace d3d12
 						, layouts
 						, key.m_program
 						, uint8_t(draw.m_instanceDataStride/16)
+						, draw.m_rgba
 						);
 
 					const uint32_t bindHash = bx::hash<bx::HashMurmur2A>(renderBind.m_bind, sizeof(renderBind.m_bind) );
