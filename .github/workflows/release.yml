@@ -1,0 +1,166 @@
+# Builds FFmpeg, SDL3 and bgfx (with shaderc) for Windows x64 and Linux x64 from this repository's sources. Pushing a tag
+# makes a release named after it with CTRPlusDeps-<tag>-windows-x64.zip, CTRPlusDeps-<tag>-linux-x64.tar.gz and
+# SHA256SUMS. Run by hand, the archives are kept as workflow artifacts.
+#
+# The runners and compilers are the ones CTRPlus's own release builds use (windows-2025 with its newest Visual Studio and
+# the /MD runtime; ubuntu-24.04 with GCC 14), so the libraries link with CTRPlus and need no newer glibc than it does.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # nasm for FFmpeg's assembly on Windows (Linux takes Ubuntu's).
+  NASM_VERSION: "2.16.03"
+  NASM_SHA256: "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - id: name
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else echo "name=dev-${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"; fi
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      ARCHIVE: CTRPlusDeps-${{ needs.version.outputs.name }}-linux-x64
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build make nasm pkg-config gcc-14 g++-14 \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev libgl-dev libegl-dev libglu1-mesa-dev \
+            libudev-dev libdbus-1-dev
+
+      - name: FFmpeg
+        run: scripts/build-ffmpeg.sh linux "$RUNNER_TEMP/prefix/$ARCHIVE" "$RUNNER_TEMP/build-ffmpeg"
+
+      - name: SDL3 and bgfx
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/prefix/$ARCHIVE"
+          cmake --build "$RUNNER_TEMP/build"
+          cmake --install "$RUNNER_TEMP/build"
+
+      - name: Package
+        run: |
+          python3 scripts/package.py linux "$RUNNER_TEMP/prefix/$ARCHIVE" "$ARCHIVE"
+          mv "$RUNNER_TEMP/prefix/$ARCHIVE.tar.gz" .
+          tar -tzf "$ARCHIVE.tar.gz" | head -n 50
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: ${{ env.ARCHIVE }}.tar.gz
+          compression-level: 0
+
+  windows:
+    needs: version
+    runs-on: windows-2025
+    env:
+      ARCHIVE: CTRPlusDeps-${{ needs.version.outputs.name }}-windows-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Exclude workspace from Defender
+        shell: pwsh
+        run: |
+          try { Add-MpPreference -ExclusionPath "${{ github.workspace }}", "${{ runner.temp }}" -ErrorAction Stop }
+          catch { Write-Host "Defender exclusion unavailable: $_" }
+
+      - uses: actions/checkout@v7
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          path-type: inherit
+          update: false
+          install: make diffutils pkgconf
+
+      - name: Fetch nasm
+        run: |
+          curl -fsSL -o nasm.zip "https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/win64/nasm-${NASM_VERSION}-win64.zip"
+          echo "${NASM_SHA256}  nasm.zip" | sha256sum -c
+          unzip -q nasm.zip -d "$RUNNER_TEMP"
+          echo "NASM_DIR=$(cygpath -u "$RUNNER_TEMP")/nasm-${NASM_VERSION}" >> "$GITHUB_ENV"
+
+      - name: FFmpeg
+        shell: msys2 {0}
+        run: |
+          # MSVC's link.exe must win over MSYS's unrelated link utility.
+          rm -f /usr/bin/link.exe
+          export PATH="$(cygpath -u "$NASM_DIR"):$PATH"
+          which cl link nasm make pkgconf
+          scripts/build-ffmpeg.sh windows "$(cygpath -u "$RUNNER_TEMP")/prefix/$ARCHIVE" "$(cygpath -u "$RUNNER_TEMP")/build-ffmpeg"
+
+      # The Visual Studio generator, as CTRPlus's Windows build uses it.
+      - name: SDL3 and bgfx
+        run: |
+          vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          major=$("$vswhere" -latest -property installationVersion | cut -d. -f1)
+          generator=$(cmake --help | grep -o "Visual Studio $major [0-9]*" | head -n 1)
+          echo "Generator: $generator"
+          prefix="$(cygpath -m "$RUNNER_TEMP")/prefix/$ARCHIVE"
+          cmake -S . -B build -G "$generator" -A x64 -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build build --config Release --parallel 4
+          cmake --install build --config Release
+
+      - name: Package
+        run: |
+          python scripts/package.py windows "$(cygpath -m "$RUNNER_TEMP")/prefix/$ARCHIVE" "$ARCHIVE"
+          mv "$(cygpath -u "$RUNNER_TEMP")/prefix/$ARCHIVE.zip" .
+          unzip -l "$ARCHIVE.zip" | head -n 50
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: ${{ env.ARCHIVE }}.zip
+          compression-level: 0
+
+  release:
+    needs: [version, linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          sha256sum CTRPlusDeps-*.tar.gz CTRPlusDeps-*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: CTRPlusDeps ${{ github.ref_name }}
+          body: |
+            FFmpeg (LGPL 2.1, shared), SDL3 (shared) and bgfx, bx, bimg (static, with shaderc), built from this tag's sources
+            for CTRPlus. The source of every library, with the changes made to it, is this repository at this tag.
+            Each archive's BUILDINFO.txt names the compiler and FFmpeg's configuration.
+          files: |
+            CTRPlusDeps-*.tar.gz
+            CTRPlusDeps-*.zip
+            SHA256SUMS
