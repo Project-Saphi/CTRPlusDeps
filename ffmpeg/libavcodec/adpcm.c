@@ -2758,9 +2758,11 @@ static int adpcm_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
                         if (flag < 0x07) {
                             scale  = scale * (1 << 12);
-                            sample = (int)((scale >> shift) + (c->status[channel].sample1 * xa_adpcm_table[filter][0] + c->status[channel].sample2 * xa_adpcm_table[filter][1]) / 64);
+                            sample = (scale >> shift) + ((c->status[channel].sample1 * xa_adpcm_table[filter][0]) >> 6)
+                                                     + ((c->status[channel].sample2 * xa_adpcm_table[filter][1]) >> 6);
                         }
-                        *samples++ = av_clip_int16(sample);
+                        sample = av_clip_int16(sample);
+                        *samples++ = sample;
                         c->status[channel].sample2 = c->status[channel].sample1;
                         c->status[channel].sample1 = sample;
                     }
