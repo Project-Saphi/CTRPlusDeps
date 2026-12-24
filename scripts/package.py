@@ -54,13 +54,16 @@ def main():
         configuration.unlink()
     (prefix / 'BUILDINFO.txt').write_text('\n'.join(info) + '\n', encoding='utf-8')
 
+    # The archive's one top folder is named after it; a prefix of another name is copied to that name first.
     staging = prefix.parent / name
-    if staging.exists():
-        shutil.rmtree(staging)
-    shutil.copytree(prefix, staging, symlinks=True)
+    if staging != prefix:
+        if staging.exists():
+            shutil.rmtree(staging)
+        shutil.copytree(prefix, staging, symlinks=True)
     archive = shutil.make_archive(str(prefix.parent / name), 'gztar' if system == 'linux' else 'zip',
         root_dir=prefix.parent, base_dir=name)
-    shutil.rmtree(staging)
+    if staging != prefix:
+        shutil.rmtree(staging)
     print(f'{archive}: {pathlib.Path(archive).stat().st_size / 1e6:.1f} MB')
 
 
