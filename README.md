@@ -21,7 +21,7 @@ so `git log -p -- <folder>` shows all of them:
 - FFmpeg: the PlayStation's ADPCM rounding and clipped history in `libavcodec/adpcm.c` (the console shifts each
   predictor product on its own and keeps the clipped sample).
 - bgfx: Vulkan accepts a capped adapter list; Vulkan and D3D12 carry independent per-attachment blending into pipelines
-  and their cache keys; Vulkan has 512 bytes of uniforms per draw; EGL asks for no alpha on X11.
+  and their cache keys; Vulkan has 1280 bytes of uniforms per draw, and a draw that finds no room left is dropped instead of writing past the buffer; EGL asks for no alpha on X11.
 
 The build files (`CMakeLists.txt`, `scripts/`, `.github/`) are this repository's own.
 

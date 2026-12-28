@@ -2009,7 +2009,7 @@ VK_IMPORT_DEVICE
 			}
 
 			{
-				const uint32_t size = 512;
+				const uint32_t size = 1280;
 				const uint32_t count = BGFX_CONFIG_MAX_DRAW_CALLS;
 
 				for (uint32_t ii = 0; ii < m_numFramesInFlight; ++ii)
@@ -4890,6 +4890,7 @@ VK_DESTROY
 	{
 		uint32_t dstOffset = alloc(_size, _minAlign);
 		BX_ASSERT(dstOffset != UINT32_MAX, "Not enough space on ScratchBuffer left to allocate %u bytes with alignment %u.", _size, _minAlign);
+		if (UINT32_MAX == dstOffset) { return 0; } // A release build would copy past the end.
 
 		if (_size > 0)
 		{
